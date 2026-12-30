@@ -14,7 +14,10 @@ from django.utils import timezone
 from core import geo
 from grievances.models import Attachment, Grievance
 
-NEAR_DUPLICATE_BITS = 5  # perceptual-hash distance (of 64) at or below which two photos are treated as the same picture
+from . import images, media
+
+NEAR_DUPLICATE_BITS = 6  # perceptual-hash distance (of 64) at or below which two photos are treated as candidate reuse
+BLUR_SHARPNESS_MIN = 25.0  # edge variance below this flags an unclear/blurry image (asks for clearer evidence)
 FAR_FROM_PLACE_KM = 45  # a position this far from the complaint's taluka headquarters is flagged (talukas are ~30-60 km across)
 GPS_MISMATCH_KM = 3
 OLD_PHOTO_DAYS = 7
@@ -42,7 +45,7 @@ def _parse_exif_time(text: str):
         return None
 
 
-def assess(g: Grievance, proc, device: dict | None, user=None) -> dict:
+def assess(g: Grievance, proc, device: dict | None, user=None, kind: str = Attachment.BEFORE) -> dict:
     meta = proc.meta or {}
     sig: list[dict] = []
 
@@ -97,15 +100,80 @@ def assess(g: Grievance, proc, device: dict | None, user=None) -> dict:
             else:
                 add("photo_gps_matches", "ok")
     taken = _parse_exif_time(meta.get("taken_at", ""))
-    if taken and timezone.now() - taken > timedelta(days=OLD_PHOTO_DAYS):
+    if not taken:
+        # Missing timestamp is a reason to request additional evidence — NOT proof of cheating.
+        add("missing_timestamp", "info")
+    elif timezone.now() - taken > timedelta(days=OLD_PHOTO_DAYS):
         add("taken_long_before", "warn", days=(timezone.now() - taken).days)
+
+    sharpness = meta.get("sharpness")
+    if sharpness is not None and sharpness < BLUR_SHARPNESS_MIN:
+        add("blurry_image", "warn", sharpness=round(float(sharpness), 1))
+
+    # Compare against BEFORE photos on the SAME grievance for cropped copies & reversed capture order
+    if kind == Attachment.AFTER:
+        before_rows = list(g.attachments.filter(kind=Attachment.BEFORE).order_by("created_at"))
+        for b in before_rows:
+            if b.sha256 == proc.sha256:
+                add("reused_before_photo", "alert", reference=g.reference_no)
+            else:
+                b_bytes = media.read_bytes(b)
+                if b_bytes:
+                    crop = images.detect_crop_match(b_bytes, proc.jpeg)
+                    if crop["is_crop"]:
+                        add("cropped_copy", "alert", score=crop["score"])
+            b_taken = _parse_exif_time((b.provenance or {}).get("taken_at", ""))
+            if taken and b_taken and taken < b_taken:
+                add("capture_order_reversed", "alert")
+
+    matched: list[str] = []
+    suspicious: list[str] = []
+    uncertain: list[str] = []
+    next_evidence: list[str] = []
+
+    for s in sig:
+        c = s["code"]
+        if c == "photo_gps_matches":
+            matched.append("Photo GPS matches the reported area.")
+        elif c in {"ai_marker", "reused_other_account", "reused_before_photo", "cropped_copy", "capture_order_reversed"}:
+            suspicious.append(f"Signal {c}: requires independent human review.")
+        elif c in {"similar_other_account", "device_far_from_place", "device_outside_district", "photo_gps_mismatch", "taken_long_before"}:
+            suspicious.append(f"Signal {c}: mismatch or possible reuse detected.")
+        elif c in {"missing_timestamp", "location_not_shared", "no_camera_data"}:
+            uncertain.append(f"Signal {c}: missing metadata is inconclusive (does not prove cheating).")
+            if c == "missing_timestamp":
+                next_evidence.append("Request a timestamped follow-up photo or supervisor site note.")
+            elif c == "location_not_shared":
+                next_evidence.append("Request location confirmation or landmark reference.")
+        elif c == "blurry_image":
+            uncertain.append("Photo appears blurry or unclear (request clearer evidence; does not prove cheating).")
+            next_evidence.append("Request a sharper, well-lit comparison photo.")
+
+    if not suspicious and not uncertain and device is not None:
+        matched.append("Device location shared within the expected district/taluka.")
+    if taken and not any(s["code"] in {"taken_long_before", "capture_order_reversed"} for s in sig):
+        matched.append(f"Capture timestamp present ({meta.get('taken_at')}).")
+
+    needs_review = bool(suspicious or uncertain)
+    if suspicious and not next_evidence:
+        next_evidence.append("Assign an independent reviewer to inspect original photos and site logs.")
 
     top = max((LEVELS[s["level"]] for s in sig), default=0)
     return {
-        "level": {0: "ok", 1: "info", 2: "warn", 3: "alert"}[top], "signals": sig,
-        "device": device, "camera": meta.get("camera", ""), "taken_at": meta.get("taken_at", ""), "exif_gps": meta.get("gps"),
+        "level": {0: "ok", 1: "info", 2: "warn", 3: "alert"}[top],
+        "signals": sig,
+        "device": device,
+        "camera": meta.get("camera", ""),
+        "taken_at": meta.get("taken_at", ""),
+        "exif_gps": meta.get("gps"),
+        "sharpness": sharpness,
+        "matched": matched,
+        "suspicious": suspicious,
+        "uncertain": uncertain,
+        "next_evidence_request": next_evidence,
+        "needs_human_review": needs_review,
         "checked_at": timezone.now().isoformat(),
-        "note": "Signals only. They cannot prove that a photo is genuine or fake.",
+        "note": "Signals only. They cannot prove that a photo is genuine or fake; an AI assessment alone cannot prove a repair happened.",
     }
 
 

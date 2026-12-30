@@ -1,7 +1,7 @@
 """Plain-dict serialisers (explicit about what leaves the system; identity-hiding is applied here)."""
 from __future__ import annotations
 
-from agents import actions, channels, photos
+from agents import actions, channels, escalation, photos, tasks
 from agents import timeline as tl
 from agents.tracing import masked_ref
 from core import i18n
@@ -43,6 +43,11 @@ def grievance_row(g: Grievance, lang: str = "en") -> dict:
         "review_pending": review_pending(g),
         "reviewed": bool(g.reviewed_at),
         "photos_flagged": bool(getattr(g, "_photos_flagged", False)),
+        "policy_version": g.policy_version,
+        "escalation_level": g.escalation_level,
+        "needs_human_intervention": g.needs_human_intervention,
+        "silent_flagged": g.silent_flagged,
+        "adversarial_flags": list(g.adversarial_flags or []),
     }
 
 
@@ -118,6 +123,36 @@ def grievance_detail(g: Grievance, lang: str = "en") -> dict:
         "feedback": {"rating": g.feedback_rating, "comment": g.feedback_comment, "at": g.feedback_at.isoformat()} if g.feedback_rating else None,
         "notifications": [{"channel": n.channel, "recipient": n.recipient_masked, "subject": n.subject, "status": n.status,
                            "provider": n.provider, "created_at": n.created_at.isoformat()} for n in g.notifications.all()],
+        # Extensions E1-E7 structured data
+        "answers": g.answers or {},
+        "invalid_fields": g.invalid_fields or {},
+        "evidence_mode": g.evidence_mode,
+        "policy_decisions": [
+            {
+                "version": d.snapshot_version, "department_id": d.department_id, "sla_days": d.sla_days,
+                "due_at": d.due_at.isoformat() if d.due_at else None, "requires_human_review": d.requires_human_review,
+                "local_rule_applied": d.local_rule_applied, "missing_fields": d.missing_fields,
+                "invalid_fields": d.invalid_fields, "evidence_mode": d.evidence_mode,
+                "escalation_hours": d.escalation_hours, "reason": d.reason, "created_at": d.created_at.isoformat(),
+            }
+            for d in g.policy_decisions.all()
+        ],
+        "tasks": [tasks.serialize_task(t) for t in g.tasks.prefetch_related("prerequisites", "transfers").select_related("department")],
+        "escalation_info": {
+            "level": g.escalation_level,
+            "level_label": escalation.LEVEL_NAMES.get(g.escalation_level, str(g.escalation_level)),
+            "supervisor_hours": g.escalation_supervisor_hours,
+            "senior_hours": g.escalation_senior_hours,
+            "due_at": g.escalation_due_at.isoformat() if g.escalation_due_at else None,
+            "needs_human_intervention": g.needs_human_intervention,
+            "history": [escalation.serialize_escalation(ev) for ev in g.escalations.all()],
+        },
+        "continuity": {
+            "awaiting_citizen_since": g.awaiting_citizen_since.isoformat() if g.awaiting_citizen_since else None,
+            "reminder_count": g.reminder_count,
+            "last_reminder_at": g.last_reminder_at.isoformat() if g.last_reminder_at else None,
+            "silent_flagged": g.silent_flagged,
+        },
     }
 
 

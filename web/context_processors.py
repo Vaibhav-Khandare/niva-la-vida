@@ -1,6 +1,6 @@
 from django.conf import settings
 
-from accounts.models import profile_of
+from accounts.models import Role, profile_of
 
 from core import i18n
 
@@ -20,6 +20,7 @@ def site(request):
         "ME": {
             "authenticated": bool(p), "name": name, "is_staff": bool(p and p.is_staff_role), "role": p.role if p else "",
             "wide": bool(p and p.sees_all_departments),
+            "is_admin": bool((p and p.role == Role.ADMIN) or getattr(request.user, "is_superuser", False)),
             "department": i18n.department_name(p.department, lang) if (p and p.department) else "",
             "phone_verified": bool(p and p.phone_verified), "can_file": bool(p and p.can_file),
         },

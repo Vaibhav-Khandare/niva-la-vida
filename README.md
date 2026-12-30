@@ -60,7 +60,9 @@ The two sides are separate by design: different sign-in pages, different menus, 
 - Contact details appear masked; revealing them needs a reason and is logged.
 - Never see: citizen pages, other departments' cases (supervisors do).
 
-**Supervisors** also see every department, the insights page, the hotspot map, the CSV export, the deadline sweep and the AI activity log (`/officer/ai-activity/`).
+**Supervisors** also see every department, the insights page, the hotspot map, the CSV export, the deadline sweep, the Live Policy Lab (`/officer/policies/`) and the AI activity log (`/officer/ai-activity/`). Administrators additionally access the E1–E7 Demo Dashboard at `/officer/admin-dashboard/`.
+
+**Administrator sign-in**: `/accounts/admin-login/` (linked from `/accounts/login/` and `/officer/login/`).
 
 **Everyone**: the open-figures page (how many filed, closed on time, by department) and the help pages, in English, Hindi and Marathi. The language switch in the menu changes every page, label and message; the choice is remembered in the browser and, for a signed-in citizen, on the account.
 

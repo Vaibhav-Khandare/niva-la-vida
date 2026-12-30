@@ -12,7 +12,7 @@ from urllib.parse import urlencode
 from django.shortcuts import redirect, render
 from django.urls import reverse
 
-from .models import profile_of
+from .models import Role, profile_of
 
 
 def _to(name: str, request) -> str:
@@ -53,6 +53,19 @@ def staff_required(view=None, *, wide: bool = False):
         return wrapper
 
     return deco(view) if callable(view) else deco
+
+
+def admin_required(view):
+    @wraps(view)
+    def wrapper(request, *args, **kwargs):
+        if not request.user.is_authenticated:
+            return redirect(_to("admin_login", request))
+        p = profile_of(request.user)
+        if not p or (p.role != Role.ADMIN and not request.user.is_superuser):
+            return render(request, "web/forbidden.html", {"wide": True}, status=403)
+        return view(request, *args, **kwargs)
+
+    return wrapper
 
 
 def public_only(view):

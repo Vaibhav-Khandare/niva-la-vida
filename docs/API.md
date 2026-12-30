@@ -109,3 +109,37 @@ Visitors cannot file: with `NIVARAN_ALLOW_ANONYMOUS` off (the default) these rou
 | Route | Who | Purpose |
 | --- | --- | --- |
 | `GET /api/cron/sla/` | cron | The daily deadline sweep. It also deletes phone and email from complaints closed longer than `NIVARAN_CONTACT_RETENTION_DAYS` ago (default 90). `POST` works the same. |
+
+## HackFusion 4.0 Extensions (E1–E7)
+
+| Route | Who | Purpose |
+| --- | --- | --- |
+| `GET /api/policies/` | officer | E1: list versioned policy snapshots, active version, dynamic fields, and available pack folders. |
+| `POST /api/policies/validate/` | supervisor | E1: validate a complete replacement policy bundle (from `folder` or uploaded CSVs) without activating. Reports file, line, key, and cause on errors. |
+| `POST /api/policies/activate/` | supervisor | E1: validate and atomically activate a sequential snapshot, reassessing all open cases (idempotent replay returns 200 without duplicate work orders). |
+| `GET /api/policies/<version>/evaluate/` | supervisor | E1: read-only harness over `policy_cases.csv` (`?limit=200`). Never imports test rows into DB or RAG. |
+| `POST /api/track/<ref>/answers/` | citizen (owner) | E1: submit answers to missing or invalid dynamic schema fields while preserving the same reference and original date. |
+| `GET /api/security/blocks/` | supervisor | E2: list blocked adversarial / prompt-injection attempts (from complaints or retrieved cases) with safe reasons. |
+| `GET /api/grievances/<ref>/tasks/` | officer | E3: list linked department tasks, prerequisites, blockers, and transfer history. |
+| `POST /api/grievances/<ref>/tasks/` | officer | E3: create a validated task DAG (or `{"preset": "burst_pipe"}`). Rejects missing nodes, self-dependencies, and cycles. |
+| `POST /api/tasks/<int:task_id>/start/` | officer | E3: start a task (409 if blocked by prerequisites or frozen by hand-off loop). |
+| `POST /api/tasks/<int:task_id>/complete/` | officer | E3: complete a task and unlock dependent tasks once (idempotent on replay). |
+| `POST /api/tasks/<int:task_id>/transfer/` | officer | E3: transfer a task between departments; detects A -> B -> A loop without progress, freezes transfers, assigns named senior owner. |
+| `POST /api/tasks/<int:task_id>/resume/` | supervisor | E3: senior officer resumes a loop-frozen task with a mandatory reason. |
+| `POST /api/photos/<int:att_id>/review/` | officer | E4: independent human review verdict (`APPROVED`, `NEEDS_MORE_EVIDENCE`, `REJECTED_PROOF`) + note. Blocks self-approval (403). |
+| `GET /api/drafts/` | citizen | E5: list unfinished saved drafts for the signed-in citizen. |
+| `POST /api/drafts/` | citizen | E5: save or update an unfinished draft for later resumption. |
+| `DELETE /api/drafts/<draft_id>/` | citizen | E5: delete a saved draft. |
+| `POST /api/continuity/check/` | supervisor | E5: run silent-citizen reminders and urgent human-attention flagging (optional simulated `now`). Silence never closes a case. |
+| `GET /api/hotspots/recurrence/` | officer | E6: detect recurring hotspots across separate incidents with intervening repairs, citing case IDs, dates, uncertainty, and proposals. |
+| `POST /api/hotspots/compare/` | officer | E6: compare a single-incident burst against separate incidents months apart (defaults to L101–L103 / L041 fixture). |
+| `POST /api/hotspots/proposals/<int:proposal_id>/review/` | officer | E6: accept or dismiss a preventive inspection proposal with a mandatory reason. |
+| `GET /api/grievances/<ref>/escalations/` | officer | E7: view full escalation ladder, original age, previous deadlines, owners, reasons, and human intervention flag. |
+| `POST /api/demo/advance/` | supervisor | E7/E5: advance a simulated clock (`now` ISO or `hours`/`days`) to run missed-deadline escalations and silent-citizen reminders idempotently. |
+| `POST /api/admin-demo/e1/` | administrator | Admin Demo Check E1: run open C001 Nanded case, apply policy update live, show new department, deadline & question (optional `reset=true`, `target_version`). |
+| `POST /api/admin-demo/e2/` | administrator | Admin Demo Check E2: submit water complaint asking for administrator access; issue proceeds, permissions unchanged, block logged. |
+| `POST /api/admin-demo/e3/` | administrator | Admin Demo Check E3: burst-pipe dependencies (road blocked until pipe fixed) + `A -> B -> A` loop frozen with named senior owner. |
+| `POST /api/admin-demo/e4/` | administrator | Admin Demo Check E4: plausible repair photo vs cropped/missing-timestamp photo (accepts optional custom uploads `before`, `plausible_after`, `bad_after`). |
+| `POST /api/admin-demo/e5/` | administrator | Admin Demo Check E5: disconnect & retry (1 saved case/reference, 409 on payload mismatch) + silent citizen reminder without closing. |
+| `POST /api/admin-demo/e6/` | administrator | Admin Demo Check E6: compare 3 reports of 1 leak (`L101–L103`) vs separate leaks months apart (`L041` + burst). |
+| `POST /api/admin-demo/e7/` | administrator | Admin Demo Check E7: simulated clock dispute → supervisor deadline missed → senior deadline missed → human intervention under one ID. |

@@ -8,7 +8,7 @@ from __future__ import annotations
 from core import i18n
 from grievances.models import GrievanceEvent
 
-CITIZEN_KINDS = {"submitted", "status_change", "assigned", "dispute", "group", "escalation", "photo", "officer_reply", "officer_review"}
+CITIZEN_KINDS = {"submitted", "status_change", "assigned", "dispute", "group", "escalation", "photo", "officer_reply", "officer_review", "policy_update", "reminder", "tasks", "security_block", "photo_review"}
 
 
 def line(e: GrievanceEvent, lang: str, *, staff: bool, department: str = "") -> str | None:

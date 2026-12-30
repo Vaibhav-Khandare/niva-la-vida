@@ -41,6 +41,8 @@ S = {
     "nav.dashboard": ("Dashboard", "डैशबोर्ड", "डॅशबोर्ड"),
     "nav.map": ("Hotspot map", "हॉटस्पॉट नक्शा", "हॉटस्पॉट नकाशा"),
     "nav.deadlines": ("Deadlines", "समय-सीमाएँ", "मुदती"),
+    "nav.policies": ("Policy lab", "नीति प्रयोगशाला", "धोरण प्रयोगशाळा"),
+    "nav.admin_dashboard": ("Admin dashboard", "प्रशासक डैशबोर्ड", "प्रशासक डॅशबोर्ड"),
     "nav.ai_activity": ("AI activity", "AI गतिविधि", "AI क्रियाकलाप"),
 
     "role.citizen": ("Citizen", "नागरिक", "नागरिक"),

@@ -16,6 +16,7 @@
       </form>
       <p>{% t 'auth.login.new' %} <a href="{% url 'signup' %}">{% t 'auth.login.create' %}</a></p>
       <p class="hint"><a href="{% url 'officer_login' %}">{% t 'auth.login.staff' %}</a></p>
+      <p style="margin-top:.75rem"><a class="btn btn--small btn--gold" href="{% url 'admin_login' %}">{% t 'auth.login.admin' %}</a></p>
     </div>
     <div class="panel panel--gold">
       <h2>{% t 'auth.why.title' %}</h2>

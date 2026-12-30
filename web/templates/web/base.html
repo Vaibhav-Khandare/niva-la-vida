@@ -26,6 +26,8 @@
       <a href="{% url 'officer_desk' %}" {% if nav == 'desk' %}aria-current="page"{% endif %}>{% t 'nav.dashboard' %}</a>
       <a href="{% url 'officer_map' %}" {% if nav == 'map' %}aria-current="page"{% endif %}>{% t 'nav.map' %}</a>
       <a href="{% url 'insights' %}" {% if nav == 'insights' %}aria-current="page"{% endif %}>{% t 'nav.deadlines' %}</a>
+      {% if ME.is_admin %}<a href="{% url 'admin_dashboard' %}" {% if nav == 'admin_dashboard' %}aria-current="page"{% endif %}>{% t 'nav.admin_dashboard' %}</a>{% endif %}
+      {% if ME.wide %}<a href="{% url 'officer_policies' %}" {% if nav == 'policies' %}aria-current="page"{% endif %}>{% t 'nav.policies' %}</a>{% endif %}
       {% if ME.wide %}<a href="{% url 'traces' %}" {% if nav == 'ai' %}aria-current="page"{% endif %}>{% t 'nav.ai_activity' %}</a>{% endif %}
     </nav>
     <div class="account">

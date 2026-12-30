@@ -18,16 +18,22 @@ log = logging.getLogger(__name__)
 
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
 _PHONE = re.compile(r"(?<!\d)(?:\+?91[\s-]?)?[6-9]\d{4}[\s-]?\d{5}(?!\d)")
+_AADHAAR = re.compile(r"(?<!\d)\d{4}[\s-]?\d{4}[\s-]?\d{4}(?!\d)")
+_PAN = re.compile(r"\b[A-Z]{5}\d{4}[A-Z]\b")
 # The reference number's secret suffix is the key to the public tracking page, so it must never reach a trace.
 _REF = re.compile(r"(NVR-\d{4}-\d{6})-[A-Za-z0-9]{4}")
-_SENSITIVE_KEYS = {"contact_name", "contact_phone", "contact_email", "name", "phone", "email", "password", "token", "secret", "api_key", "authorization"}
+_SENSITIVE_KEYS = {"contact_name", "contact_phone", "contact_email", "name", "phone", "email", "password", "token", "secret", "api_key", "authorization", "aadhaar", "pan"}
 
 
 def redact(obj, depth: int = 0):
     if depth > 8:
         return "…"
     if isinstance(obj, str):
-        return _REF.sub(r"\1-••••", _PHONE.sub("[phone]", _EMAIL.sub("[email]", obj)))[:4000]
+        s = _EMAIL.sub("[email]", obj)
+        s = _PHONE.sub("[phone]", s)
+        s = _AADHAAR.sub("[id-redacted]", s)
+        s = _PAN.sub("[id-redacted]", s)
+        return _REF.sub(r"\1-••••", s)[:4000]
     if isinstance(obj, dict):
         return {k: ("[redacted]" if k in _SENSITIVE_KEYS else redact(v, depth + 1)) for k, v in obj.items()}
     if isinstance(obj, (list, tuple)):

@@ -9,14 +9,10 @@ from __future__ import annotations
 
 import re
 
-from datetime import timedelta
-
-from django.utils import timezone
-
 from core.models import Category
 from grievances.models import ChatSession, Grievance, PolicyViolation, Status
 
-from . import photos, actions, intake, messages, orchestrator, places
+from . import actions, escalation, intake, messages, orchestrator, photos, places, policy_updates
 from . import timeline as tl
 from core import i18n
 from .lexicon import detect_sensitive_indicators
@@ -78,6 +74,18 @@ def tracking_view(g: Grievance, lang: str | None = None) -> dict:
         text = tl.line(e, lang, staff=False, department=dept)
         if text and e.kind in tl.CITIZEN_KINDS:
             timeline.append({"time": e.timestamp.isoformat(), "kind": e.kind, "message": text, "to_status": e.to_status})
+    field_prompts = {}
+    if g.category_id and (g.missing_details or g.invalid_fields):
+        try:
+            snap = policy_updates.active_snapshot()
+            pcat = snap.categories.filter(category_id=g.category_id).first()
+            if pcat:
+                fdefs = {f.field_id: {"field_id": f.field_id, "prompt": f.prompt, "type": f.field_type, "constraint": f.constraint}
+                         for f in snap.fields.all()}
+                needed = list(dict.fromkeys(list(g.missing_details or []) + list((g.invalid_fields or {}).keys())))
+                field_prompts = {fid: fdefs[fid] for fid in needed if fid in fdefs}
+        except Exception:
+            field_prompts = {}
     return {
         "reference_no": g.reference_no,
         "status": g.status,
@@ -95,6 +103,17 @@ def tracking_view(g: Grievance, lang: str | None = None) -> dict:
         "photos": [photos.view(a, staff=False) for a in g.attachments.all()],
         "can_give_feedback": g.status == Status.CLOSED and g.feedback_rating is None,
         "feedback": {"rating": g.feedback_rating, "comment": g.feedback_comment} if g.feedback_rating else None,
+        "rules_version": g.policy_version,
+        "answers": g.answers or {},
+        "missing_fields": list(g.missing_details or []),
+        "invalid_fields": g.invalid_fields or {},
+        "field_prompts": field_prompts,
+        "evidence_mode": g.evidence_mode,
+        "escalation_level": g.escalation_level,
+        "escalation_due_at": g.escalation_due_at.isoformat() if g.escalation_due_at else None,
+        "needs_human_intervention": g.needs_human_intervention,
+        "reminder_count": g.reminder_count,
+        "silent_flagged": g.silent_flagged,
         "timeline": timeline,
     }
 
@@ -270,18 +289,13 @@ def citizen_confirm_resolution(g: Grievance) -> Grievance:
     return g
 
 
-def citizen_dispute_resolution(g: Grievance, reason: str = "") -> Grievance:
-    """The citizen says the AI-recorded resolution is wrong -> the case reopens and goes to a human officer."""
+def citizen_dispute_resolution(g: Grievance, reason: str = "", *, occurred_at=None, trigger_id: str | None = None) -> Grievance:
+    """The citizen says the resolution is wrong -> reopen the SAME grievance and escalate one level (E7)."""
     if g.status != Status.RESOLVED_PENDING:
         raise PolicyViolation("Only a resolved case waiting for confirmation can be disputed.")
     reason = (reason or "").strip()[:500]
-    g.requires_human_review = True
-    g.auto_resolved = False
-    g.resolved_at = None
-    g.due_at = timezone.now() + timedelta(days=2)
-    actions.set_status(g, Status.UNDER_HUMAN_REVIEW, actor="CITIZEN", message="Citizen disputed the resolution; reopened for a human officer")
     actions.add_event(g, "CITIZEN", "dispute", reason or "No reason given")
     actions.audit(action="citizen_disputed_resolution", target=g.reference_no, actor="CITIZEN", reasoning=reason or "Citizen disputed the resolution")
-    actions.create_work_order(g, "REOPEN")
+    escalation.escalate_on_dispute(g, reason=reason or "Citizen disputed the resolution", occurred_at=occurred_at, trigger_id=trigger_id)
     actions.notify(g, "reopened")
     return g

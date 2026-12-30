@@ -42,6 +42,8 @@ def _safe_next(request) -> str:
 
 def _landing(user, nxt: str) -> str:
     p = profile_of(user)
+    if p and p.role == Role.ADMIN:
+        return nxt if nxt.startswith("/officer/") else reverse("admin_dashboard")
     if p and p.is_staff_role:
         return nxt if nxt.startswith("/officer/") else reverse("officer_desk")
     return nxt if nxt and not nxt.startswith("/officer/") else reverse("my")
@@ -57,13 +59,15 @@ def _find_user(identifier: str):
     return identifier.lower()
 
 
-def _sign_in(request, *, staff: bool):
+def _sign_in(request, *, staff: bool, admin_only: bool = False):
     lang = i18n.request_lang(request)
     nxt, error, ident = _safe_next(request), "", ""
-    template = "web/staff_login.html" if staff else "web/login.html"
+    template = "web/admin_login.html" if admin_only else ("web/staff_login.html" if staff else "web/login.html")
     if request.user.is_authenticated and request.method == "GET":
         p = profile_of(request.user)
-        if bool(p and p.is_staff_role) == staff:
+        if admin_only and p and (p.role == Role.ADMIN or request.user.is_superuser):
+            return redirect(nxt if nxt.startswith("/officer/") else reverse("admin_dashboard"))
+        if not admin_only and bool(p and p.is_staff_role) == staff:
             return redirect(_landing(request.user, nxt))
     if request.method == "POST":
         ident = request.POST.get("email", "").strip()
@@ -75,7 +79,9 @@ def _sign_in(request, *, staff: bool):
             user = authenticate(request, username=username, password=request.POST.get("password", ""))
             if user is not None and user.is_active:
                 p = profile_of(user)
-                if bool(p and p.is_staff_role) != staff:
+                if admin_only and not (user.is_superuser or (p and p.role == Role.ADMIN)):
+                    error = i18n.tr("err.admin_only", lang)
+                elif bool(p and p.is_staff_role) != staff:
                     # right password, wrong door: say where to go instead of pretending the password is wrong
                     error = i18n.tr("err.use_staff_login" if (p and p.is_staff_role) else "err.use_citizen_login", lang)
                 else:
@@ -83,7 +89,8 @@ def _sign_in(request, *, staff: bool):
                     login(request, user)
                     if p and p.language in i18n.LANGS and not request.COOKIES.get(i18n.LANG_COOKIE):
                         request._nv_lang = p.language
-                    resp = redirect(_landing(user, nxt))
+                    dest = (nxt if nxt.startswith("/officer/") else reverse("admin_dashboard")) if admin_only else _landing(user, nxt)
+                    resp = redirect(dest)
                     if p and p.language in i18n.LANGS:
                         resp.set_cookie(i18n.LANG_COOKIE, p.language, max_age=365 * 86400, samesite="Lax")
                     return resp
@@ -99,6 +106,10 @@ def login_view(request):
 
 def staff_login_view(request):
     return _sign_in(request, staff=True)
+
+
+def admin_login_view(request):
+    return _sign_in(request, staff=True, admin_only=True)
 
 
 def signup_view(request):

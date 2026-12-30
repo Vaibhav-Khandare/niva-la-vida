@@ -15,14 +15,14 @@ from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from accounts.models import profile_of
-from agents import actions, channels, chat, intake, llm, messages, orchestrator, places, privacy, provenance, retrieval, sla
+from agents import actions, channels, chat, continuity, intake, llm, messages, orchestrator, photos, places, privacy, provenance, retrieval, sla
 from agents.models import TraceRecord
 from core import i18n
 from agents.tracing import langfuse_enabled, langfuse_trace_url
 from core.models import Category, Department, HistoricalCase
 from grievances.models import AuditLog, ChatSession, ContactMessage, Grievance, PolicyViolation, Status
 
-from .permissions import Access, IsOfficer, IsSupervisor, filer_error, owns
+from .permissions import Access, IsAdministrator, IsOfficer, IsSupervisor, filer_error, owns
 from .serializers import audit_row, grievance_detail, grievance_row, trace_detail, trace_row
 
 
@@ -40,6 +40,11 @@ class Officer(APIView):
 class Supervisor(APIView):
     authentication_classes = [SessionAuthentication]
     permission_classes = [IsSupervisor]
+
+
+class Administrator(APIView):
+    authentication_classes = [SessionAuthentication]
+    permission_classes = [IsAdministrator]
 
 
 def lang_of(request) -> str:
@@ -170,8 +175,37 @@ class ChatConfirm(Public):
             else:  # only reachable with NIVARAN_ALLOW_ANONYMOUS (scripts, the v1-v3 tests)
                 contact = request.data.get("contact") or {}
                 contact = {k: str(contact.get(k, ""))[:120] for k in ("name", "email", "phone")} | {"consent": bool(contact.get("consent"))}
-            return Response(chat.confirm(session, request.data.get("edits") or {}, contact, citizen=request.user if request.user.is_authenticated else None,
-                                         geo=provenance.clean_device(request.data.get("location"))))
+            idem_key = str(request.headers.get("Idempotency-Key") or request.data.get("idempotency_key") or "").strip()
+            owner_key = continuity.owner_key_for(request)
+            digest = continuity.payload_digest({
+                "session_id": str(session.session_id),
+                "edits": request.data.get("edits") or {},
+                "consent": bool(contact.get("consent")),
+            })
+            if idem_key:
+                try:
+                    existing_g = continuity.lookup_receipt(owner_key, idem_key, digest)
+                except continuity.IdempotencyConflict as exc:
+                    return Response({"error": str(exc)}, status=409)
+                if existing_g:
+                    return Response({
+                        "session_id": str(session.session_id), "state": "submitted", "replayed": True,
+                        "language": existing_g.language, "messages": [],
+                        "tracking": chat.tracking_view(existing_g, lang_of(request)),
+                    }, status=200)
+            res = chat.confirm(
+                session, request.data.get("edits") or {}, contact,
+                citizen=request.user if request.user.is_authenticated else None,
+                geo=provenance.clean_device(request.data.get("location")),
+            )
+            if idem_key and res.get("tracking", {}).get("reference_no"):
+                g_obj = Grievance.objects.filter(reference_no=res["tracking"]["reference_no"]).first()
+                if g_obj:
+                    continuity.record_receipt(owner_key, idem_key, digest, g_obj)
+                draft_id = request.data.get("draft_id")
+                if draft_id and g_obj:
+                    continuity.mark_draft_submitted(owner_key, str(draft_id), g_obj)
+            return Response(res)
         except ValueError as exc:
             return Response({"error": str(exc)}, status=400)
 
@@ -193,6 +227,25 @@ class GrievanceCreate(Public):
                 draft[key] = request.data[key]
         if not request.data.get("confirmed"):
             return Response({"draft": chat.draft_view(draft, lang_of(request), staff=staff), "note": "Citizen confirmation gate: resend with confirmed=true to submit."})
+        idem_key = str(request.headers.get("Idempotency-Key") or request.data.get("idempotency_key") or "").strip()
+        owner_key = continuity.owner_key_for(request)
+        digest = continuity.payload_digest({
+            "text": text,
+            "taluka": request.data.get("taluka"),
+            "locality": request.data.get("locality"),
+            "language": request.data.get("language"),
+        })
+        if idem_key:
+            try:
+                existing_g = continuity.lookup_receipt(owner_key, idem_key, digest)
+            except continuity.IdempotencyConflict as exc:
+                return Response({"error": str(exc)}, status=409)
+            if existing_g:
+                dec = {"human_review": existing_g.requires_human_review, "auto_resolved": existing_g.auto_resolved}
+                if staff:
+                    dec.update(confidence=existing_g.confidence, policy_rule=existing_g.policy_rule,
+                               policy_reasons=existing_g.policy_reasons, trace_id=existing_g.trace_id)
+                return Response({"tracking": chat.tracking_view(existing_g, lang_of(request)), "decision": dec, "replayed": True}, status=200)
         if request.user.is_authenticated and not staff:
             contact = _account_contact(request)
         else:
@@ -200,6 +253,8 @@ class GrievanceCreate(Public):
             contact = contact | {"consent": bool(contact.get("consent"))}
         g = orchestrator.create_grievance(draft, contact=contact, channel="api", citizen=request.user if request.user.is_authenticated else None,
                                           geo=provenance.clean_device(request.data.get("location")))
+        if idem_key:
+            continuity.record_receipt(owner_key, idem_key, digest, g)
         decision = {"human_review": g.requires_human_review, "auto_resolved": g.auto_resolved}
         if staff:  # the AI's confidence and reasoning are for evaluators and officers, never for a citizen
             decision.update(confidence=g.confidence, policy_rule=g.policy_rule, policy_reasons=g.policy_reasons, trace_id=g.trace_id)
@@ -223,7 +278,9 @@ class CitizenConfirm(Public):
         g = _own_or_404(request, ref)
         try:
             chat.citizen_confirm_resolution(g)
-        except PolicyViolation:
+        except PolicyViolation as exc:
+            if "incomplete" in str(exc).lower():
+                return Response({"error": str(exc)}, status=409)
             return refuse(request, "err.cannot_confirm", 409)
         return Response(chat.tracking_view(g, lang_of(request)))
 
@@ -231,8 +288,20 @@ class CitizenConfirm(Public):
 class CitizenDispute(Public):
     def post(self, request, ref):
         g = _own_or_404(request, ref)
+        occurred = None
+        if request.data.get("occurred_at"):
+            from datetime import datetime
+            try:
+                dt = datetime.fromisoformat(str(request.data["occurred_at"]).replace("Z", "+00:00"))
+                occurred = timezone.make_aware(dt) if timezone.is_naive(dt) else dt
+            except ValueError:
+                occurred = None
+        trigger_id = str(request.data.get("trigger_id") or "").strip() or None
+        # Allow idempotent replay of an exact trigger even after status moved to UNDER_HUMAN_REVIEW
+        if trigger_id and g.escalations.filter(trigger_key=f"dispute:{g.reference_no}:{trigger_id}").exists():
+            return Response(chat.tracking_view(g, lang_of(request)))
         try:
-            chat.citizen_dispute_resolution(g, str(request.data.get("reason", "")))
+            chat.citizen_dispute_resolution(g, str(request.data.get("reason", "")), occurred_at=occurred, trigger_id=trigger_id)
         except PolicyViolation:
             return refuse(request, "err.cannot_dispute", 409)
         return Response(chat.tracking_view(g, lang_of(request)))
@@ -324,8 +393,15 @@ class GrievanceStatus(Officer):
         if new not in Status.values:
             return Response({"error": f"status must be one of {Status.values}"}, status=400)
         note = str(request.data.get("note", ""))[:300]
+        if new == Status.RESOLVED_PENDING and g.evidence_mode:
+            ok, msg = photos.check_evidence_requirement(g, officer_note=note)
+            if not ok:
+                return Response({"error": msg}, status=409)
         # The timeline is visible to the citizen, so it carries no officer identity and no internal note; both go to the audit log.
-        actions.set_status(g, new, actor="HUMAN_OFFICER", message=f"An officer set the status to {messages.status_label(new, 'en')}")
+        try:
+            actions.set_status(g, new, actor="HUMAN_OFFICER", message=f"An officer set the status to {messages.status_label(new, 'en')}")
+        except PolicyViolation as exc:
+            return Response({"error": str(exc)}, status=409)
         actions.audit(action="human_status_change", target=g.reference_no, actor="HUMAN_OFFICER", actor_name=access.label,
                       reasoning=note, payload={"status": new})
         return Response(grievance_detail(g, lang_of(request)))

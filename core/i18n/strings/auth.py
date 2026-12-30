@@ -16,6 +16,23 @@ S = {
         "Department staff? Use the officer sign-in.", "विभागीय कर्मचारी हैं? अधिकारी साइन-इन का उपयोग करें।",
         "विभागीय कर्मचारी आहात? अधिकारी साइन-इन वापरा.",
     ),
+    "auth.login.admin": (
+        "Sign in as Administrator", "प्रशासक के रूप में साइन इन करें", "प्रशासक म्हणून साइन इन करा",
+    ),
+    "auth.admin.title": (
+        "Administrator sign-in", "प्रशासक साइन-इन", "प्रशासक साइन-इन",
+    ),
+    "auth.admin.intro": (
+        "Sign in with your administrator account to access the all-extensions (E1–E7) verification dashboard.",
+        "सभी सात एक्सटेंशन (E1–E7) सत्यापन डैशबोर्ड खोलने के लिए अपने प्रशासक खाते से साइन इन करें।",
+        "सर्व सात एक्स्टेंशन (E1–E7) पडताळणी डॅशबोर्ड उघडण्यासाठी तुमच्या प्रशासक खात्याने साइन इन करा.",
+    ),
+    "auth.admin.username": (
+        "Username", "उपयोगकर्ता नाम", "वापरकर्तानाव",
+    ),
+    "auth.admin.submit": (
+        "Sign in to Admin Dashboard", "प्रशासक डैशबोर्ड में साइन इन करें", "प्रशासक डॅशबोर्डमध्ये साइन इन करा",
+    ),
     "auth.why.title": ("Why an account?", "खाता क्यों?", "खाते कशासाठी?"),
     "auth.why.1": (
         "Every complaint and photo is tied to a confirmed mobile number, so false reports can be traced.",

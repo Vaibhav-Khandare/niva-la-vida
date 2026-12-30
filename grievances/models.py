@@ -140,6 +140,22 @@ class Grievance(models.Model):
     reviewed_at = models.DateTimeField(null=True, blank=True)  # a person looked at the AI's routing and accepted or changed it
     reviewed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="reviewed_grievances")
 
+    # --- Extensions E1-E7 ---
+    policy_version = models.CharField(max_length=20, default="V1", db_index=True)
+    answers = models.JSONField(default=dict, blank=True)
+    invalid_fields = models.JSONField(default=dict, blank=True)
+    evidence_mode = models.CharField(max_length=20, blank=True)  # "" | before_after | officer_note
+    escalation_supervisor_hours = models.PositiveSmallIntegerField(default=24)
+    escalation_senior_hours = models.PositiveSmallIntegerField(default=12)
+    escalation_level = models.PositiveSmallIntegerField(default=0)  # 0=duty officer, 1=supervisor, 2=senior, 3=human intervention
+    escalation_due_at = models.DateTimeField(null=True, blank=True)
+    needs_human_intervention = models.BooleanField(default=False, db_index=True)
+    adversarial_flags = models.JSONField(default=list, blank=True)
+    awaiting_citizen_since = models.DateTimeField(null=True, blank=True)
+    reminder_count = models.PositiveSmallIntegerField(default=0)
+    last_reminder_at = models.DateTimeField(null=True, blank=True)
+    silent_flagged = models.BooleanField(default=False, db_index=True)
+
     class Meta:
         ordering = ["-created_at"]
 
@@ -329,6 +345,17 @@ class Attachment(models.Model):
     verification = models.JSONField(default=dict, blank=True)
     # v4: signals about where the photo came from (device position, camera details, reuse, AI-tool markers). Staff only, never the citizen.
     provenance = models.JSONField(default=dict, blank=True)
+    # E4: independent human review verdict for doubtful evidence
+    REVIEW_VERDICTS = [
+        ("PENDING", "Pending review"),
+        ("APPROVED", "Approved"),
+        ("NEEDS_MORE_EVIDENCE", "Needs more evidence"),
+        ("REJECTED_PROOF", "Proof rejected"),
+    ]
+    review_verdict = models.CharField(max_length=24, choices=REVIEW_VERDICTS, default="PENDING")
+    review_note = models.TextField(blank=True)
+    reviewed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="reviewed_attachments")
+    reviewed_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(default=timezone.now)
 
     class Meta:
@@ -345,3 +372,160 @@ class InternalNote(models.Model):
 
     class Meta:
         ordering = ["created_at", "id"]
+
+
+# --- Extension E1: Append-only policy decision history per grievance -----------------------------
+class PolicyCaseDecision(models.Model):
+    grievance = models.ForeignKey(Grievance, on_delete=models.CASCADE, related_name="policy_decisions")
+    snapshot_version = models.CharField(max_length=20, db_index=True)
+    rule_summary = models.TextField(blank=True)
+    department_id = models.CharField(max_length=10, blank=True)
+    assignee = models.CharField(max_length=200, blank=True)
+    sla_days = models.PositiveSmallIntegerField(default=0)
+    due_at = models.DateTimeField(null=True, blank=True)
+    requires_human_review = models.BooleanField(default=True)
+    identity_hiding = models.BooleanField(default=False)
+    local_rule_applied = models.BooleanField(default=False)
+    missing_fields = models.JSONField(default=list, blank=True)
+    invalid_fields = models.JSONField(default=dict, blank=True)
+    evidence_mode = models.CharField(max_length=20, blank=True)
+    escalation_hours = models.CharField(max_length=20, blank=True)
+    reason = models.TextField(blank=True)
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["created_at", "id"]
+
+
+# --- Extension E3: Department task dependencies and hand-off loop detection ----------------------
+class GrievanceTask(models.Model):
+    STATUS_CHOICES = [
+        ("PENDING", "Pending"),
+        ("BLOCKED", "Blocked"),
+        ("IN_PROGRESS", "In progress"),
+        ("COMPLETED", "Completed"),
+        ("FROZEN", "Frozen - loop detected"),
+    ]
+    grievance = models.ForeignKey(Grievance, on_delete=models.CASCADE, related_name="tasks")
+    code = models.CharField(max_length=30)
+    title = models.CharField(max_length=160)
+    department = models.ForeignKey(Department, on_delete=models.PROTECT, related_name="tasks")
+    owner_label = models.CharField(max_length=160, blank=True)
+    assigned_to = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="assigned_tasks")
+    status = models.CharField(max_length=16, choices=STATUS_CHOICES, default="PENDING", db_index=True)
+    required = models.BooleanField(default=True)
+    deadline_at = models.DateTimeField(null=True, blank=True)
+    prerequisites = models.ManyToManyField("self", symmetrical=False, blank=True, related_name="dependents")
+    last_milestone_at = models.DateTimeField(null=True, blank=True)
+    transfer_count_since_milestone = models.PositiveSmallIntegerField(default=0)
+    loop_frozen = models.BooleanField(default=False)
+    loop_alerted_at = models.DateTimeField(null=True, blank=True)
+    senior_owner = models.CharField(max_length=200, blank=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+    completion_note = models.TextField(blank=True)
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["created_at", "id"]
+        constraints = [models.UniqueConstraint(fields=["grievance", "code"], name="uniq_grievance_task_code")]
+
+    def __str__(self) -> str:
+        return f"{self.grievance.reference_no}:{self.code} ({self.status})"
+
+
+class TaskTransfer(models.Model):
+    task = models.ForeignKey(GrievanceTask, on_delete=models.CASCADE, related_name="transfers")
+    from_department = models.ForeignKey(Department, on_delete=models.PROTECT, related_name="+")
+    to_department = models.ForeignKey(Department, on_delete=models.PROTECT, related_name="+")
+    actor_name = models.CharField(max_length=120, blank=True)
+    reason = models.TextField(blank=True)
+    progressed = models.BooleanField(default=False)
+    loop_detected = models.BooleanField(default=False)
+    blocked = models.BooleanField(default=False)
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["created_at", "id"]
+
+
+# --- Extension E5: Saved drafts & idempotent submission receipts ---------------------------------
+class GrievanceDraft(models.Model):
+    draft_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    owner_key = models.CharField(max_length=80, db_index=True)
+    citizen = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.CASCADE, related_name="saved_drafts")
+    language = models.CharField(max_length=4, default="en")
+    payload = models.JSONField(default=dict, blank=True)
+    submitted_grievance = models.ForeignKey(Grievance, null=True, blank=True, on_delete=models.SET_NULL, related_name="source_drafts")
+    created_at = models.DateTimeField(default=timezone.now)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-updated_at"]
+
+
+class SubmissionReceipt(models.Model):
+    owner_key = models.CharField(max_length=80)
+    idempotency_key = models.CharField(max_length=100)
+    payload_digest = models.CharField(max_length=64)
+    grievance = models.ForeignKey(Grievance, on_delete=models.CASCADE, related_name="submission_receipts")
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["owner_key", "idempotency_key"], name="uniq_submission_idempotency")]
+
+
+# --- Extension E6: Recurring hotspots & preventive inspection proposals --------------------------
+class InspectionProposal(models.Model):
+    STATUS_CHOICES = [
+        ("PROPOSED", "Proposed for officer review"),
+        ("ACCEPTED", "Accepted"),
+        ("DISMISSED", "Dismissed"),
+    ]
+    cluster_key = models.CharField(max_length=160, unique=True)
+    category = models.ForeignKey(Category, null=True, blank=True, on_delete=models.PROTECT, related_name="inspection_proposals")
+    taluka = models.CharField(max_length=60, db_index=True)
+    locality = models.CharField(max_length=80, blank=True)
+    asset_hint = models.CharField(max_length=120, blank=True)
+    incident_count = models.PositiveSmallIntegerField(default=0)
+    case_ids = models.JSONField(default=list, blank=True)
+    intervening_repairs = models.JSONField(default=list, blank=True)
+    confidence = models.CharField(max_length=12, default="LOW")  # LOW | MEDIUM | HIGH
+    hypothesis = models.TextField(blank=True)
+    alternative_causes = models.JSONField(default=list, blank=True)
+    uncertainty_note = models.TextField(blank=True)
+    recommended_action = models.TextField(blank=True)
+    status = models.CharField(max_length=16, choices=STATUS_CHOICES, default="PROPOSED")
+    reviewed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    review_reason = models.TextField(blank=True)
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(default=timezone.now)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-updated_at", "-id"]
+
+
+# --- Extension E7: Reopening & escalation ladder history -----------------------------------------
+class EscalationEvent(models.Model):
+    TRIGGERS = [
+        ("DISPUTE", "Citizen dispute"),
+        ("SLA_MISSED", "Missed deadline"),
+        ("SENIOR_OVERDUE", "Senior officer deadline missed"),
+    ]
+    grievance = models.ForeignKey(Grievance, on_delete=models.CASCADE, related_name="escalations")
+    trigger_key = models.CharField(max_length=140, unique=True)
+    trigger_kind = models.CharField(max_length=20, choices=TRIGGERS)
+    from_level = models.PositiveSmallIntegerField(default=0)
+    to_level = models.PositiveSmallIntegerField(default=1)
+    from_owner = models.CharField(max_length=200, blank=True)
+    to_owner = models.CharField(max_length=200, blank=True)
+    previous_due_at = models.DateTimeField(null=True, blank=True)
+    new_due_at = models.DateTimeField(null=True, blank=True)
+    window_hours = models.PositiveSmallIntegerField(null=True, blank=True)
+    reason = models.TextField(blank=True)
+    occurred_at = models.DateTimeField(default=timezone.now)
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["occurred_at", "id"]
+

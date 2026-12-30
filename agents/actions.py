@@ -46,10 +46,19 @@ def set_status(g: Grievance, new_status: str, *, actor: str = "AI_SYSTEM", messa
             raise PolicyViolation("The AI can never close a grievance; closure needs the citizen or a human officer.")
         if new_status == Status.RESOLVED_PENDING and g.sensitive:
             raise PolicyViolation("The AI can never mark a sensitive grievance resolved.")
+    if new_status == Status.CLOSED and g.pk:
+        # E3: Parent grievance MUST stay open until ALL required linked tasks are completed.
+        incomplete = list(g.tasks.filter(required=True).exclude(status="COMPLETED").values_list("code", flat=True))
+        if incomplete:
+            raise PolicyViolation(f"Cannot close grievance while required task(s) remain incomplete: {', '.join(incomplete)}.")
     old = g.status
     g.status = new_status
     if new_status in {Status.RESOLVED_PENDING, Status.CLOSED}:
         g.resolved_at = timezone.now()
+    if new_status == Status.RESOLVED_PENDING:
+        g.awaiting_citizen_since = timezone.now()
+    elif new_status == Status.CLOSED:
+        g.awaiting_citizen_since = None
     g.save()
     add_event(g, actor, "status_change", message, old, new_status)
 
@@ -184,4 +193,4 @@ def notify(g: Grievance, event: str, *, trace_id: str = "", extra_url: str = "")
 
 
 def compute_due(g: Grievance, sla_days: int) -> None:
-    g.due_at = g.created_at + timedelta(days=sla_days)
+    g.due_at = timezone.localtime(g.created_at) + timedelta(days=sla_days)

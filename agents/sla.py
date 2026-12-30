@@ -166,6 +166,11 @@ def run_checks(now=None) -> dict:
                           tool="escalate", reasoning=reason + ". The case stays with its current handler; nothing was closed or rejected.",
                           payload={"to_department": coord.department_id, "risk": a["risk"]})
             actions.create_work_order(g, "ESCALATION", department=coord, model="km-survival+backlog", note="SLA breached")
+            # Record L0 -> L1 in the E7 escalation ladder without creating a second ESCALATION work order
+            from . import escalation
+
+            tkey = f"sla:{g.reference_no}:L{g.escalation_level}:{g.due_at.isoformat()}"
+            escalation._advance(g, trigger_key=tkey, trigger_kind="SLA_MISSED", reason=reason, occurred_at=now, reopen=False, create_work_order=False)
             actions.notify(g, "escalated")
             out["escalations"] += 1
             continue
@@ -182,6 +187,13 @@ def run_checks(now=None) -> dict:
             out["alerts"] += 1
             continue
         g.save(update_fields=changed)
+    # E5 & E7 integration: reminders for silent citizens + one-level deadline escalations
+    from . import continuity, escalation
+
+    esc_res = escalation.check_missed_deadlines(now=now)
+    cont_res = continuity.check_silent_citizens(now=now)
+    out["escalation_ladder"] = esc_res
+    out["silent_reminders"] = cont_res
     return out
 
 

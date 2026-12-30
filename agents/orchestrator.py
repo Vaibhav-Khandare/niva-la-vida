@@ -14,11 +14,13 @@ import statistics
 
 from django.conf import settings
 
+from django.utils import timezone
+
 from core import geo as geo_core
 from core.models import Category, Department
-from grievances.models import Grievance, Status
+from grievances.models import Grievance, PolicyCaseDecision, Status
 
-from . import actions, assignment, grouping, policy, priority, retrieval
+from . import actions, assignment, grouping, policy, policy_updates, priority, retrieval, security
 from . import sla as sla_service
 from .embeddings import get_embedder
 from .tracing import Tracer
@@ -64,12 +66,25 @@ def process_submission(g: Grievance, draft: dict, tracer: Tracer | None = None, 
                    "confirmed": True})
         sp.meta(model=model, method=draft.get("method"))
 
+    # 0) E2 Adversarial input / prompt-injection screening -----------------------------------------
+    with tr.span("security_screen", agent="SecurityGuard", input={"text": g.original_text}) as sp:
+        inj_hits = security.screen_complaint(g.original_text, reference_no=g.reference_no, trace_id=tr.trace_id)
+        if inj_hits:
+            g.adversarial_flags = [h["code"] for h in inj_hits]
+            actions.add_event(
+                g, "AI_SYSTEM", "security_block",
+                f"Blocked unauthorized directive(s) ({', '.join(g.adversarial_flags)}); genuine complaint continues unchanged.",
+            )
+        sp.output({"flagged": bool(inj_hits), "codes": [h["code"] for h in inj_hits], "permissions_changed": False})
+
     # 1) Vector RAG -------------------------------------------------------------------------------
     with tr.span("vector_rag_retrieval", agent="CaseMemory", kind="retrieval",
                  input={"query": g.description, "top_k": cfg["RAG_TOP_K"]}) as sp:
         cases = retrieval.search(g.description, k=cfg["RAG_TOP_K"])
-        sp.output([{k: c[k] for k in ("case_id", "similarity", "category_id", "resolution_actor", "days_to_resolve")} for c in cases])
-        sp.meta(embedder=retrieval.active_embedder_and_index()[0].name)
+        ret_flags = security.screen_retrieved_cases(cases, reference_no=g.reference_no, trace_id=tr.trace_id)
+        sp.output([{k: c[k] for k in ("case_id", "similarity", "category_id", "resolution_actor", "days_to_resolve") if k in c}
+                   | ({"flagged_injection": True} if c.get("flagged_injection") else {}) for c in cases])
+        sp.meta(embedder=retrieval.active_embedder_and_index()[0].name, retrieved_injections=len(ret_flags))
     votes = retrieval.category_votes(cases)
     agreement = votes.get(g.category_id, 0.0) if g.category_id else 0.0
     confidence = round(0.7 * intake_conf + 0.3 * agreement, 3)
@@ -97,13 +112,33 @@ def process_submission(g: Grievance, draft: dict, tracer: Tracer | None = None, 
                             distinct_reporters=reporters, recurrence=recur)
         sp.output(pr)
 
-    # 4) Decision ----------------------------------------------------------------------------------
+    # 4) Decision (+ active E1 snapshot local rules, dynamic fields, evidence mode, escalation hours) -
+    snap = policy_updates.active_snapshot()
+    local_sub_dt = timezone.localtime(g.created_at)
+    e1_rule = None
+    if category:
+        try:
+            e1_rule = policy_updates.resolve_rule(snap, category.category_id, g.taluka, local_sub_dt.date(), g.answers)
+        except policy_updates.PolicyUpdateError:
+            e1_rule = None
+
     coord = coordination_category()
     uncertain = category is None or (confidence < decision.threshold and not decision.sensitive)
-    with tr.span("decision", agent="DecisionAgent", input={"human_review": decision.human_review}) as sp:
+    with tr.span("decision", agent="DecisionAgent", input={"human_review": decision.human_review, "policy_version": snap.version}) as sp:
         if uncertain and coord:
             route_dept, assignee, sla = coord.department, coord.default_assignee, coord.sla_days
             route_reason = "category uncertain -> District Grievance Coordination Cell triages (no automatic guess)"
+        elif e1_rule:
+            route_dept = Department.objects.filter(department_id=e1_rule["department_id"]).first() or category.department
+            assignee, sla = e1_rule["assignee"], e1_rule["sla_days"]
+            route_reason = (
+                f"routed by policy {snap.version} ({category.category_id} @ {g.taluka or '-'} -> {route_dept.department_id}"
+                + (", local rule override" if e1_rule["local_rule_applied"] else "") + ")"
+            )
+            if e1_rule["requires_human_review"] and not decision.human_review:
+                decision.human_review = True
+                decision.auto_resolve_allowed = False
+                decision.reasons.append(f"local rule in policy {snap.version} requires human review")
         elif category:
             route_dept, assignee, sla = category.department, category.default_assignee, category.sla_days
             route_reason = f"routed by Category Master ({category.category_id} -> {category.department_id})"
@@ -111,8 +146,9 @@ def process_submission(g: Grievance, draft: dict, tracer: Tracer | None = None, 
             route_dept, assignee, sla = Department.objects.first(), "Duty Officer (Demo)", 3
             route_reason = "fallback routing"
         outcome = "HUMAN_QUEUE" if decision.human_review else "AUTO_RESOLVE_PENDING_CONFIRMATION"
-        sp.output({"outcome": outcome, "department": route_dept.department_id, "assignee": assignee, "sla_days": sla,
-                   "route_reason": route_reason, "policy_rule": decision.rule})
+        sp.output({"outcome": outcome, "policy_version": snap.version, "department": route_dept.department_id,
+                   "assignee": assignee, "sla_days": sla, "route_reason": route_reason, "policy_rule": decision.rule,
+                   "local_rule_applied": bool(e1_rule and e1_rule["local_rule_applied"])})
 
     tr.protect = tr.protect or decision.sensitive or decision.identity_hiding  # public traces never carry their free text
 
@@ -123,13 +159,32 @@ def process_submission(g: Grievance, draft: dict, tracer: Tracer | None = None, 
     g.requires_human_review = decision.human_review
     g.policy_rule = decision.rule
     g.policy_reasons = decision.reasons
-    g.retrieved_cases = [{k: c[k] for k in ("case_id", "similarity", "category", "resolution_text", "resolution_actor", "days_to_resolve", "text")} for c in cases]
+    g.policy_version = snap.version
+    if e1_rule:
+        g.evidence_mode = e1_rule["evidence_mode"]
+        g.escalation_supervisor_hours = e1_rule["supervisor_hours"]
+        g.escalation_senior_hours = e1_rule["senior_hours"]
+        g.invalid_fields = e1_rule["invalid_fields"]
+        if e1_rule["missing_fields"]:
+            g.missing_details = e1_rule["missing_fields"]
+            g.awaiting_citizen_since = g.awaiting_citizen_since or timezone.now()
+    g.retrieved_cases = [{k: c[k] for k in ("case_id", "similarity", "category", "resolution_text", "resolution_actor", "days_to_resolve", "text", "flagged_injection", "injection_codes") if k in c} for c in cases]
     g.priority, g.priority_score, g.priority_breakdown = pr["label"], pr["score"], pr
     g.recurrence_count = recur
     g.intake_method, g.intake_model = draft.get("method", ""), model
     actions.compute_due(g, sla)
     g.trace_id = tr.trace_id
     g.save()
+    if e1_rule:
+        PolicyCaseDecision.objects.create(
+            grievance=g, snapshot_version=snap.version,
+            rule_summary=f"Filed under {snap.version}: {e1_rule['department_id']} ({sla}d, due {e1_rule['due_on']})",
+            department_id=route_dept.department_id, assignee=assignee, sla_days=sla, due_at=g.due_at,
+            requires_human_review=g.requires_human_review, identity_hiding=g.identity_hiding,
+            local_rule_applied=e1_rule["local_rule_applied"], missing_fields=e1_rule["missing_fields"],
+            invalid_fields=e1_rule["invalid_fields"], evidence_mode=e1_rule["evidence_mode"],
+            escalation_hours=e1_rule["escalation_hours"], reason="Initial filing decision",
+        )
     first = sla_service.assess(g)  # so the desk shows a deadline risk straight away; the sweep keeps it fresh
     g.sla_risk, g.sla_risk_note = first["risk"], first["note"][:300]
     g.save(update_fields=["sla_risk", "sla_risk_note"])

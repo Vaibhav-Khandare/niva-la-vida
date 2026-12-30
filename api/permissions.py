@@ -3,7 +3,7 @@ import secrets
 from django.conf import settings
 from rest_framework.permissions import BasePermission
 
-from accounts.models import profile_of
+from accounts.models import Role, profile_of
 
 
 def officer_key_ok(supplied: str) -> bool:
@@ -98,3 +98,12 @@ class IsSupervisor(BasePermission):
 
     def has_permission(self, request, view):
         return Access(request).wide
+
+
+class IsAdministrator(BasePermission):
+    message = "Administrators only."
+
+    def has_permission(self, request, view):
+        user = request.user
+        profile = profile_of(user) if getattr(user, "is_authenticated", False) else None
+        return bool(user.is_superuser or (profile and profile.role == Role.ADMIN))

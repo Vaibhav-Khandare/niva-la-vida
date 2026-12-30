@@ -29,19 +29,45 @@ PROMPT = (
 )
 
 
-def local(before: list[tuple[str, bytes]], after_dhash: str) -> dict:
-    """before = [(dhash, jpeg_bytes), ...]; uses the closest earlier photo."""
+def local(before: list[tuple[str, bytes]], after_dhash: str, after_jpeg: bytes = b"") -> dict:
+    """before = [(dhash, jpeg_bytes), ...]; uses the closest earlier photo + pixel change estimate."""
     dist = min(images.hamming(h, after_dhash) for h, _ in before)
+    change_pct = None
+    best_crop = {"is_crop": False, "score": 0.0}
+    if after_jpeg:
+        pcts = [images.pixel_change_pct(braw, after_jpeg) for _, braw in before if braw]
+        pcts = [p for p in pcts if p is not None]
+        if pcts:
+            change_pct = min(pcts)
+        for _, braw in before:
+            if braw:
+                c = images.detect_crop_match(braw, after_jpeg)
+                if c["score"] > best_crop["score"]:
+                    best_crop = c
+
     if dist <= IDENTICAL_MAX:
         scene, summary = "identical", "The photo of the work is almost identical to the photo of the problem. It may be the same picture uploaded again."
+    elif best_crop["is_crop"]:
+        scene, summary = "cropped_copy", f"The after photo strongly resembles a cropped region of the before photo (correlation {best_crop['score']:.2f}). Human review required."
     elif dist <= SAME_MAX:
         scene, summary = "same", "The two photos appear to show the same place. A person still has to confirm that the problem is fixed."
     elif dist >= DIFFERENT_MIN:
         scene, summary = "different", "The photo of the work seems to show a different place from the photo of the problem."
     else:
         scene, summary = "unclear", "The photos are hard to match automatically. A person should compare them."
-    return {"method": "local-dhash", "model": "dhash-64-v1", "scene": scene, "opinion": "needs_human_check", "confidence": None,
-            "summary": summary, "distance": dist, "closes_nothing": True}
+
+    if change_pct is not None:
+        changes_summary = f"Estimate only: approximately {change_pct:.1f}% of image pixels changed between before and after."
+    else:
+        changes_summary = "No pixel-change estimate available."
+
+    return {
+        "method": "local-dhash", "model": "dhash-64-v1", "scene": scene, "opinion": "needs_human_check",
+        "confidence": None, "summary": summary, "distance": dist,
+        "pixel_change_pct": change_pct, "crop_score": best_crop["score"], "changes_summary": changes_summary,
+        "closes_nothing": True,
+        "note": "AI assessment alone cannot prove that a repair happened; doubtful evidence goes to a human reviewer.",
+    }
 
 
 def gemini(before: list[tuple[str, bytes]], after_jpeg: bytes, category: str) -> dict:
@@ -75,7 +101,7 @@ def compare(before: list[tuple[str, bytes]], after_jpeg: bytes, after_dhash: str
             return gemini(before, after_jpeg, category)
         except Exception as exc:  # network, quota, bad JSON: fall back, and say so
             log.warning("vision model failed, using local check: %s", type(exc).__name__)
-            res = local(before, after_dhash)
+            res = local(before, after_dhash, after_jpeg)
             res["note"] = "The vision model was unavailable, so the local check was used."
             return res
-    return local(before, after_dhash)
+    return local(before, after_dhash, after_jpeg)

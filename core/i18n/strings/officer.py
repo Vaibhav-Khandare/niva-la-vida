@@ -331,6 +331,31 @@ S = {
         "फ़ोटो भेजते समय फ़ोन ज़िले के बाहर था।",
         "फोटो पाठवताना फोन जिल्ह्याबाहेर होता.",
     ),
+    "prov.missing_timestamp": (
+        "No capture timestamp found in the file. Ask for additional evidence; this does not prove cheating.",
+        "फ़ाइल में समय दर्ज नहीं है। अतिरिक्त सबूत माँगें; यह धोखाधड़ी का सबूत नहीं है।",
+        "फाइलमध्ये वेळ नोंदवलेली नाही. अतिरिक्त पुरावा मागा; हे फसवणुकीचा पुरावा नाही.",
+    ),
+    "prov.blurry_image": (
+        "The image looks blurry or unclear (sharpness {sharpness}). Ask for a clearer photo.",
+        "तस्वीर धुँधली या अस्पष्ट दिखती है (तीक्ष्णता {sharpness})। साफ़ फ़ोटो माँगें।",
+        "फोटो अस्पष्ट दिसतो आहे (स्पष्टता {sharpness}). अधिक स्पष्ट फोटो मागा.",
+    ),
+    "prov.reused_before_photo": (
+        "This after photo is identical to the before photo on complaint {reference}. Human review required.",
+        "काम के बाद की यह फ़ोटो शिकायत {reference} की पहले की फ़ोटो जैसी ही है। मानव जाँच ज़रूरी है।",
+        "कामानंतरचा हा फोटो तक्रार {reference} च्या आधीच्या फोटोसारखाच आहे. मानवी तपासणी आवश्यक आहे.",
+    ),
+    "prov.cropped_copy": (
+        "This photo closely resembles a cropped region of an earlier photo (score {score}). Human review required.",
+        "यह फ़ोटो पहले की फ़ोटो के काटे गए हिस्से जैसी दिखती है (अंक {score})। मानव जाँच ज़रूरी है।",
+        "हा फोटो आधीच्या फोटोच्या कापलेल्या भागासारखा दिसतो (गुण {score}). मानवी तपासणी आवश्यक आहे.",
+    ),
+    "prov.capture_order_reversed": (
+        "The after photo timestamp is earlier than the before photo timestamp. Human review required.",
+        "बाद की फ़ोटो का समय पहले की फ़ोटो से पुराना है। मानव जाँच ज़रूरी है।",
+        "नंतरच्या फोटोची वेळ आधीच्या फोटोपेक्षा जुनी आहे. मानवी तपासणी आवश्यक आहे.",
+    ),
     "prov.photo_gps_mismatch": (
         "The location stored inside the photo is {km} km from where the phone was.",
         "फ़ोटो के भीतर दर्ज लोकेशन, फ़ोन की जगह से {km} किमी दूर है।",

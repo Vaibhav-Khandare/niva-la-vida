@@ -87,3 +87,100 @@ class HistoricalCase(models.Model):
         if self.resolution_date:
             return (self.resolution_date - self.submission_date).days
         return None
+
+
+# --- Extension E1: Live versioned policy snapshots & dynamic schema fields -----------------------
+class PolicySnapshot(models.Model):
+    STATUS_CHOICES = [
+        ("STAGED", "Staged"),
+        ("ACTIVE", "Active"),
+        ("SUPERSEDED", "Superseded"),
+        ("REJECTED", "Rejected"),
+    ]
+    version = models.CharField(max_length=20, unique=True)  # e.g. V1, V2, V3, V4
+    seq = models.PositiveIntegerField(default=1, db_index=True)
+    digest = models.CharField(max_length=64, db_index=True)
+    status = models.CharField(max_length=16, choices=STATUS_CHOICES, default="STAGED")
+    is_active = models.BooleanField(default=False, db_index=True)
+    source_label = models.CharField(max_length=120, blank=True)
+    summary = models.JSONField(default=dict, blank=True)
+    validation_errors = models.JSONField(default=list, blank=True)
+    activated_by = models.CharField(max_length=120, blank=True)
+    activated_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["seq", "id"]
+
+    def __str__(self) -> str:
+        return f"{self.version} ({self.status})"
+
+
+class PolicyDepartment(models.Model):
+    snapshot = models.ForeignKey(PolicySnapshot, on_delete=models.CASCADE, related_name="departments")
+    department_id = models.CharField(max_length=10)
+    name = models.CharField(max_length=160)
+    service_scope = models.TextField(blank=True)
+    jurisdiction_type = models.CharField(max_length=60, blank=True)
+    jurisdiction_mapping = models.TextField(blank=True)
+    contact_email_demo = models.CharField(max_length=160, blank=True)
+    contact_channel = models.CharField(max_length=120, blank=True)
+    mock_webhook_id = models.CharField(max_length=60, blank=True)
+    is_real_contact = models.BooleanField(default=False)
+    notes = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ["department_id"]
+        constraints = [models.UniqueConstraint(fields=["snapshot", "department_id"], name="uniq_policy_dept")]
+
+
+class PolicyCategory(models.Model):
+    snapshot = models.ForeignKey(PolicySnapshot, on_delete=models.CASCADE, related_name="categories")
+    category_id = models.CharField(max_length=10)
+    category = models.CharField(max_length=120)
+    subcategory = models.CharField(max_length=160)
+    department_id = models.CharField(max_length=10)
+    responsible_department = models.CharField(max_length=160, blank=True)
+    default_assignee = models.CharField(max_length=200)
+    sla_days = models.PositiveSmallIntegerField()
+    sensitive = models.BooleanField(default=False)
+    identity_hiding = models.BooleanField(default=False)
+    default_priority = models.CharField(max_length=10, choices=PRIORITY_CHOICES, default="MEDIUM")
+    auto_resolution_allowed = models.BooleanField(default=True)
+    policy_note = models.TextField(blank=True)
+    required_fields = models.JSONField(default=list, blank=True)
+    evidence_mode = models.CharField(max_length=20, blank=True)  # "" | before_after | officer_note
+    supervisor_hours = models.PositiveSmallIntegerField(default=24)
+    senior_hours = models.PositiveSmallIntegerField(default=12)
+
+    class Meta:
+        ordering = ["category_id"]
+        constraints = [models.UniqueConstraint(fields=["snapshot", "category_id"], name="uniq_policy_cat")]
+
+
+class LocalRule(models.Model):
+    snapshot = models.ForeignKey(PolicySnapshot, on_delete=models.CASCADE, related_name="local_rules")
+    category_id = models.CharField(max_length=10)
+    taluka = models.CharField(max_length=60)
+    department_id = models.CharField(max_length=10)
+    sla_days = models.PositiveSmallIntegerField()
+    require_review = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["category_id", "taluka"]
+        constraints = [models.UniqueConstraint(fields=["snapshot", "category_id", "taluka"], name="uniq_local_rule")]
+
+
+class PolicyFieldDef(models.Model):
+    FIELD_TYPES = [("text", "Text"), ("integer", "Integer"), ("boolean", "Boolean"), ("enum", "Enum")]
+    snapshot = models.ForeignKey(PolicySnapshot, on_delete=models.CASCADE, related_name="fields")
+    field_id = models.CharField(max_length=40)
+    prompt = models.CharField(max_length=240)
+    field_type = models.CharField(max_length=16, choices=FIELD_TYPES)
+    constraint = models.CharField(max_length=200, blank=True)
+    seq = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        ordering = ["seq", "field_id"]
+        constraints = [models.UniqueConstraint(fields=["snapshot", "field_id"], name="uniq_policy_field")]
+

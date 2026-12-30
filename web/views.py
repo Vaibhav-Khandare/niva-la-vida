@@ -15,7 +15,7 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_POST
 
-from accounts.access import citizen_required, public_only, staff_required
+from accounts.access import admin_required, citizen_required, public_only, staff_required
 from accounts.models import Profile, Role, profile_of
 from agents.chat import REF_RE
 from agents import media
@@ -216,6 +216,20 @@ def traces(request):
 @staff_required(wide=True)
 def trace_detail(request, trace_id):
     return render(request, "web/trace_detail.html", {"trace_id": trace_id, "nav": "ai"})
+
+
+@staff_required(wide=True)
+@ensure_csrf_cookie
+def officer_policies(request):
+    """Live Policy Lab (E1), Security Blocks (E2) and Simulated Clock (E5/E7), for supervisors."""
+    return render(request, "web/officer_policies.html", {"nav": "policies"})
+
+
+@admin_required
+@ensure_csrf_cookie
+def admin_dashboard(request):
+    """Administrator All-7-Extensions Demo & Verification Dashboard (E1–E7)."""
+    return render(request, "web/admin_dashboard.html", {"nav": "admin_dashboard"})
 
 
 def not_found(request, exception=None):

@@ -1,7 +1,9 @@
 from django.urls import path
 
 from . import views as v
+from . import views_admin_demo as admin_demo
 from . import views_core as core
+from . import views_ext as ext
 from . import views_v3 as v3
 
 urlpatterns = [
@@ -46,6 +48,33 @@ urlpatterns = [
     path("safety/alerts/", core.DangerAlerts.as_view()),
     path("grievances/<str:ref>/signals/", core.CaseSignals.as_view()),
     path("grievances/<str:ref>/unlink/", core.Unlink.as_view()),
+    path("policies/", ext.PolicyList.as_view()),
+    path("policies/validate/", ext.PolicyValidate.as_view()),
+    path("policies/activate/", ext.PolicyActivate.as_view()),
+    path("policies/<str:version>/evaluate/", ext.PolicyEvaluate.as_view()),
+    path("track/<str:ref>/answers/", ext.CitizenAnswers.as_view()),
+    path("security/blocks/", ext.SecurityBlocks.as_view()),
+    path("grievances/<str:ref>/tasks/", ext.GrievanceTasks.as_view()),
+    path("tasks/<int:task_id>/start/", ext.TaskStart.as_view()),
+    path("tasks/<int:task_id>/complete/", ext.TaskComplete.as_view()),
+    path("tasks/<int:task_id>/transfer/", ext.TaskTransferView.as_view()),
+    path("tasks/<int:task_id>/resume/", ext.TaskResume.as_view()),
+    path("photos/<int:att_id>/review/", ext.PhotoReview.as_view()),
+    path("drafts/", ext.Drafts.as_view()),
+    path("drafts/<str:draft_id>/", ext.DraftDelete.as_view()),
+    path("continuity/check/", ext.ContinuityCheck.as_view()),
+    path("hotspots/recurrence/", ext.HotspotRecurrence.as_view()),
+    path("hotspots/compare/", ext.HotspotCompare.as_view()),
+    path("hotspots/proposals/<int:proposal_id>/review/", ext.HotspotProposalReview.as_view()),
+    path("grievances/<str:ref>/escalations/", ext.GrievanceEscalations.as_view()),
+    path("demo/advance/", ext.DemoAdvance.as_view()),
+    path("admin-demo/e1/", admin_demo.AdminDemoE1.as_view()),
+    path("admin-demo/e2/", admin_demo.AdminDemoE2.as_view()),
+    path("admin-demo/e3/", admin_demo.AdminDemoE3.as_view()),
+    path("admin-demo/e4/", admin_demo.AdminDemoE4.as_view()),
+    path("admin-demo/e5/", admin_demo.AdminDemoE5.as_view()),
+    path("admin-demo/e6/", admin_demo.AdminDemoE6.as_view()),
+    path("admin-demo/e7/", admin_demo.AdminDemoE7.as_view()),
     path("traces/", v.Traces.as_view()),
     path("traces/<str:trace_id>/", v.TraceDetail.as_view()),
 ]

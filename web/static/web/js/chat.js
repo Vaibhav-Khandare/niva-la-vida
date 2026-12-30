@@ -194,6 +194,32 @@ function renderSlip(fresh = false, capture = true) {
   if (fresh) log.scrollTop = log.scrollHeight;
 }
 
+const PENDING_KEY = "nivaran_pending_submission_v1";
+
+function newIdemKey() {
+  return (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : `idem-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+async function sendPendingPayload(body) {
+  const res = await api("chat/confirm/", { method: "POST", body });
+  try { localStorage.removeItem(PENDING_KEY); } catch { /* ignore */ }
+  return res;
+}
+
+window.addEventListener("online", async () => {
+  let saved;
+  try { saved = JSON.parse(localStorage.getItem(PENDING_KEY) || "null"); } catch { saved = null; }
+  if (!saved || !saved.body) return;
+  try {
+    const res = await sendPendingPayload(saved.body);
+    toast(`Reconnected — saved complaint ${res.tracking.reference_no}`);
+    if (state.slipNode) { state.slipNode.remove(); state.slipNode = null; }
+    state.draft = null; state.edits = {};
+    (res.messages || []).forEach((m) => say("bot", m));
+    renderTracking(res.tracking);
+  } catch { /* stays pending until next retry */ }
+});
+
 async function confirmDraft(frm) {
   if (state.busy) return;
   const v = (n) => frm.elements[n]?.value ?? "";
@@ -201,21 +227,33 @@ async function confirmDraft(frm) {
   const btn = frm.querySelector("button[type=submit]");
   btn.disabled = true;
   btn.lastChild.textContent = T("slip.sending");
+  let body = null;
   try {
     // The browser asks for the location once, when the citizen submits. A refusal never stops the complaint.
     if (!state.locTried && !state.location) await askLocation();
-    const body = {
+    let existingPending = null;
+    try { existingPending = JSON.parse(localStorage.getItem(PENDING_KEY) || "null"); } catch { /* ignore */ }
+    const idemKey = (existingPending && existingPending.body?.session_id === state.sessionId) ? existingPending.body.idempotency_key : newIdemKey();
+    body = {
       session_id: state.sessionId,
+      idempotency_key: idemKey,
       edits: { category_id: v("category_id") || undefined, taluka: v("taluka"), locality: v("locality"), urgency: frm.elements.urgency.value, description: v("description") },
       consent: frm.elements.consent.checked,
     };
     if (state.location) body.location = state.location;
-    const res = await api("chat/confirm/", { method: "POST", body });
+    try { localStorage.setItem(PENDING_KEY, JSON.stringify({ body, saved_at: new Date().toISOString() })); } catch { /* ignore */ }
+    const res = await sendPendingPayload(body);
     state.slipNode.remove(); state.slipNode = null; state.draft = null; state.edits = {};
     res.messages.forEach((m) => say("bot", m));
     renderTracking(res.tracking);
   } catch (err) {
-    toast(err.message, "error");
+    if (!err.status) {
+      // Network drop: keep payload pending locally with the same idempotency_key
+      toast("Connection lost — saved locally. Press Confirm or reconnect to retry safely.", "error");
+    } else {
+      try { localStorage.removeItem(PENDING_KEY); } catch { /* ignore */ }
+      toast(err.message, "error");
+    }
     btn.disabled = false;
     btn.lastChild.textContent = T("slip.confirm");
   } finally {

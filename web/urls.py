@@ -27,4 +27,6 @@ urlpatterns = [
     path("media/p/<str:token>/", views.photo, name="photo"),
     path("officer/ai-activity/", views.traces, name="traces"),
     path("officer/ai-activity/<str:trace_id>/", views.trace_detail, name="trace_detail"),
+    path("officer/policies/", views.officer_policies, name="officer_policies"),
+    path("officer/admin-dashboard/", views.admin_dashboard, name="admin_dashboard"),
 ]
