@@ -35,3 +35,9 @@
 - Made the README documentation test read UTF-8 explicitly so it runs on Windows code pages.
 - Verification: `python -m pytest tests/test_admin_dashboard.py tests/test_docs.py tests/test_i18n.py -q` → 16 passed; `python -m ruff check .` → all checks passed; `python manage.py makemigrations --check --dry-run` → no changes detected; `python manage.py check` → no issues.
 - Local `admin` account exists, is active, has `Role.ADMIN`, and accepts the requested password. No credential was added to source.
+
+## 2026-12-30 · Map location and OSM tile access
+
+- Added consented, non-sensitive case GPS pins to `/api/hotspots/`, retaining aggregate taluka heat markers and omitting confidential/sensitive case coordinates. Updated the map popup, status region, translations, and API docs.
+- Diagnosed the screenshot's OpenStreetMap tile `403`: Django's `SECURE_REFERRER_POLICY = "same-origin"` suppressed the cross-origin referrer required by OSM. Changed it to `strict-origin-when-cross-origin`, which sends only the site origin.
+- Verification: 65 focused web, hotspot API, i18n, and docs tests passed; Ruff passed; Django check passed; migration check reported no changes; JavaScript syntax check passed. Live `/officer/map/` response carried the new referrer policy, and one OSM tile request with origin-only referrer returned HTTP 200.

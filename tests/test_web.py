@@ -145,9 +145,11 @@ def test_map_page_is_for_officers_only(client, make_user):
 def test_map_page_csp_allows_tiles_and_keeps_scripts_strict(client, make_user):
     o, pw = make_user("off-csp@example.com", role="OFFICER", department="Public Works")
     client.login(username=o.username, password=pw)
-    csp = client.get("/officer/map/")["Content-Security-Policy"]
+    response = client.get("/officer/map/")
+    csp = response["Content-Security-Policy"]
     assert "https://tile.openstreetmap.org" in csp and "script-src 'self' 'nonce-" in csp and "unsafe-eval" not in csp
     assert "https://res.cloudinary.com" in csp
+    assert response["Referrer-Policy"] == "strict-origin-when-cross-origin"
 
 
 def test_leaflet_is_vendored_not_loaded_from_a_cdn(client, make_user):
@@ -162,11 +164,11 @@ def test_every_template_icon_exists_in_the_sprite():
     from pathlib import Path
 
     root = Path(__file__).resolve().parent.parent / "web"
-    sprite = (root / "static/web/icons.svg").read_text()
+    sprite = (root / "static/web/icons.svg").read_text(encoding="utf-8")
     have = set(re.findall(r'id="i-([a-z0-9-]+)"', sprite))
     used = set()
     for f in list((root / "templates").rglob("*.html")):
-        used |= set(re.findall(r'_icon\.html" with name="([a-z0-9-]+)"', f.read_text()))
+        used |= set(re.findall(r'_icon\.html" with name="([a-z0-9-]+)"', f.read_text(encoding="utf-8")))
     for f in (root / "static/web/js").glob("*.js"):
-        used |= set(re.findall(r'icon\("([a-z0-9-]+)"', f.read_text()))
+        used |= set(re.findall(r'icon\("([a-z0-9-]+)"', f.read_text(encoding="utf-8")))
     assert not (used - have), f"missing from sprite: {sorted(used - have)}"

@@ -375,12 +375,9 @@ S = {
     # --- hotspot map
     "map.title": ("Where problems are piling up", "समस्याएँ कहाँ जमा हो रही हैं", "समस्या कुठे साचत आहेत"),
     "map.intro": (
-        "One circle per taluka headquarters. Size shows how many cases are open; colour shows the weighted heat, where an urgent case counts for more than a minor one. "
-        "Confidential complaints are never placed on the map.",
-        "हर तालुका मुख्यालय पर एक घेरा। आकार बताता है कि कितने मामले खुले हैं; रंग भारित गर्मी बताता है, जिसमें अर्जेंट मामला छोटे मामले से ज़्यादा गिना जाता है। "
-        "गोपनीय शिकायतें नक्शे पर कभी नहीं दिखाई जातीं।",
-        "प्रत्येक तालुका मुख्यालयासाठी एक वर्तुळ. आकार किती प्रकरणे खुली आहेत ते दाखवतो; रंग भारित उष्णता दाखवतो, ज्यात तातडीचे प्रकरण छोट्या प्रकरणापेक्षा जास्त मोजले जाते. "
-        "गोपनीय तक्रारी नकाशावर कधीही दाखवल्या जात नाहीत.",
+        "OpenStreetMap uses one heat circle per taluka headquarters. Size shows open cases and colour shows weighted urgency. Individual case pins appear only when a non-sensitive citizen shared device location; otherwise the taluka marker is approximate. Confidential complaints are never placed on the map.",
+        "OpenStreetMap पर हर तालुका मुख्यालय का एक गर्मी घेरा है। आकार खुले मामले और रंग उनकी तात्कालिकता दिखाता है। अलग मामला-पिन तभी दिखता है जब गैर-संवेदनशील शिकायतकर्ता ने डिवाइस का स्थान साझा किया हो; अन्यथा तालुका का निशान अनुमानित है। गोपनीय शिकायतें नक्शे पर नहीं दिखाई जातीं।",
+        "OpenStreetMap वर प्रत्येक तालुका मुख्यालयासाठी उष्णता वर्तुळ आहे. आकार खुली प्रकरणे आणि रंग तातडी दाखवतो. असंवेदनशील तक्रारदाराने डिव्हाइसचे स्थान दिले असल्यासच स्वतंत्र प्रकरण-पिन दिसतो; अन्यथा तालुका चिन्ह अंदाजे असते. गोपनीय तक्रारी नकाशावर दाखवल्या जात नाहीत.",
     ),
     "map.kind": ("Kind of problem", "समस्या का प्रकार", "समस्येचा प्रकार"),
     "map.all_kinds": ("All kinds", "सभी प्रकार", "सर्व प्रकार"),
@@ -389,9 +386,9 @@ S = {
     "map.legend.high": ("High", "अधिक", "जास्त"),
     "map.legend.very": ("Very high", "बहुत अधिक", "खूप जास्त"),
     "map.aria": (
-        "Map of Nanded district with one circle per taluka. The table beside it lists the same figures.",
-        "नांदेड़ ज़िले का नक्शा, हर तालुका के लिए एक घेरा। पास की तालिका में वही आँकड़े हैं।",
-        "नांदेड जिल्ह्याचा नकाशा, प्रत्येक तालुक्यासाठी एक वर्तुळ. शेजारच्या तक्त्यात तीच आकडेवारी आहे.",
+        "OpenStreetMap of Nanded district with heat markers by taluka and individual markers where a non-sensitive complainant shared device location.",
+        "नांदेड़ ज़िले का OpenStreetMap नक्शा। तालुका के लिए गर्मी के निशान और जहाँ गैर-संवेदनशील शिकायतकर्ता ने डिवाइस की जगह साझा की है वहाँ अलग निशान।",
+        "नांदेड जिल्ह्याचा OpenStreetMap नकाशा. तालुक्यानुसार उष्णता चिन्हे आणि असंवेदनशील तक्रारदाराने डिव्हाइसचे स्थान दिले असल्यास स्वतंत्र चिन्ह.",
     ),
     "map.caption": ("Open complaints by taluka, highest heat first", "तालुका अनुसार खुली शिकायतें, सबसे ज़्यादा गर्मी पहले", "तालुकानिहाय खुल्या तक्रारी, सर्वाधिक उष्णता आधी"),
     "map.col.taluka": ("Taluka", "तालुका", "तालुका"),
@@ -403,7 +400,19 @@ S = {
     "map.popup": ("{open} open, {urgent} urgent, {overdue} overdue", "{open} खुली, {urgent} अर्जेंट, {overdue} समय-सीमा पार", "{open} खुल्या, {urgent} तातडीच्या, {overdue} मुदत उलटलेल्या"),
     "map.tip": ("{name}: {open} open", "{name}: {open} खुली", "{name}: {open} खुल्या"),
     "map.not_on_map": ("not on the map", "नक्शे पर नहीं", "नकाशावर नाही"),
+    "map.localities": ("Reported areas: {areas}", "बताए गए इलाके: {areas}", "नोंदवलेले भाग: {areas}"),
+    "map.case": ("Case {reference}", "मामला {reference}", "प्रकरण {reference}"),
+    "map.case_category": ("Category: {category}", "श्रेणी: {category}", "वर्ग: {category}"),
+    "map.case_status": ("Status: {status}", "स्थिति: {status}", "स्थिती: {status}"),
+    "map.case_place": ("Place: {place}", "स्थान: {place}", "ठिकाण: {place}"),
+    "map.case_source_gps": ("Citizen-shared device location (approximate to reported GPS accuracy).", "नागरिक द्वारा साझा किया गया डिवाइस स्थान (रिपोर्ट की गई GPS सटीकता के अनुसार अनुमानित)।", "नागरिकाने दिलेले डिव्हाइस स्थान (नोंदवलेल्या GPS अचूकतेनुसार अंदाजे)."),
+    "map.case_source_pin": ("Approximate map location.", "अनुमानित नक्शा स्थान।", "अंदाजे नकाशा स्थान."),
+    "map.gps_accuracy": ("Reported GPS accuracy: about {accuracy} m.", "रिपोर्ट की गई GPS सटीकता: लगभग {accuracy} मीटर।", "नोंदवलेली GPS अचूकता: अंदाजे {accuracy} मीटर."),
+    "map.open_case": ("Open case", "मामला खोलें", "प्रकरण उघडा"),
     "map.empty": ("No open complaints to show.", "दिखाने के लिए कोई खुली शिकायत नहीं।", "दाखवण्यासाठी खुली तक्रार नाही."),
+    "map.loading": ("Loading map and locations…", "नक्शा और स्थान लोड हो रहे हैं…", "नकाशा आणि ठिकाणे लोड होत आहेत…"),
+    "map.no_locations": ("No mappable locations are available.", "नक्शे पर दिखाने योग्य स्थान उपलब्ध नहीं हैं।", "नकाशावर दाखवण्यासाठी ठिकाणे उपलब्ध नाहीत."),
+    "map.tiles_failed": ("OpenStreetMap tiles could not be loaded. Try again when online.", "OpenStreetMap टाइलें लोड नहीं हुईं। ऑनलाइन होने पर फिर कोशिश करें।", "OpenStreetMap टाइल्स लोड झाल्या नाहीत. ऑनलाइन असताना पुन्हा प्रयत्न करा."),
     "map.hidden": (
         "{n} confidential complaint(s) are open and are not shown here.",
         "{n} गोपनीय शिकायत/शिकायतें खुली हैं और यहाँ नहीं दिखाई गई हैं।",

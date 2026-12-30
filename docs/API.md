@@ -78,7 +78,7 @@ Visitors cannot file: with `NIVARAN_ALLOW_ANONYMOUS` off (the default) these rou
 | `POST /api/safety/alerts/` | supervisor | `{session_id, note?}`: acknowledge one alert. Audited. |
 | `GET /api/sla/insights/` | officer | Open cases per department by deadline state, slowest complaint types, workload. |
 | `POST /api/sla/run/` | supervisor | Run the deadline check now (warn, escalate). Closes and rejects nothing. Officers get 403. |
-| `GET /api/hotspots/` | officer | Open complaints per taluka with weighted heat. Confidential complaints are counted separately and never placed on the map. `?category=<id>` narrows it. |
+| `GET /api/hotspots/` | officer | Open complaints per taluka with weighted heat, plus individual coordinates only for non-sensitive cases where the citizen shared device location. Confidential cases are never placed on the map. `?category=<id>` narrows it. |
 | `GET /api/export/grievances.csv` | officer | A spreadsheet of complaints visible to the caller. No complaint text, no contact details, no locations of confidential complaints; cells that start with `= + - @` are neutralised. Every export is audited. |
 
 ## Public transparency

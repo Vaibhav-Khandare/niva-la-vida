@@ -121,6 +121,36 @@ def test_hotspots_group_by_taluka_and_never_place_confidential_cases(officer):
     assert all(c["label"] for t in data["talukas"] for c in t["top_categories"])
 
 
+def test_hotspots_show_shared_case_locations_but_hide_sensitive_coordinates(officer):
+    visible = make_grievance(ROUTINE, taluka="Nanded", locality="Station Road")
+    Grievance.objects.filter(pk=visible.pk).update(geo_lat=19.1383, geo_lng=77.3210, geo_accuracy_m=25)
+    hidden = make_grievance(HARASSMENT, taluka="Nanded", locality="Market Road")
+    Grievance.objects.filter(pk=hidden.pk).update(geo_lat=19.1400, geo_lng=77.3220, geo_accuracy_m=20)
+
+    data = officer.get("/api/hotspots/").json()
+
+    assert len(data["locations"]) == 1
+    location = data["locations"][0]
+    assert location["reference_no"] == visible.reference_no
+    assert location["lat"] == 19.1383 and location["lng"] == 77.3210
+    assert location["accuracy_m"] == 25
+    assert location["taluka_key"] == "Nanded"
+    assert location["location_source"] == "device_gps"
+    assert hidden.reference_no not in {item["reference_no"] for item in data["locations"]}
+
+
+def test_officer_map_renders_live_location_status_region(make_user):
+    user, _ = make_user("map.viewer@example.com", role="OFFICER", department="Public Works")
+    client = APIClient()
+    client.force_login(user)
+
+    response = client.get("/officer/map/")
+
+    assert response.status_code == 200
+    assert b'id="map-status"' in response.content
+    assert b"web/js/map.js" in response.content
+
+
 def test_hotspot_heat_weights_urgency_over_volume(officer):
     a = make_grievance(ROUTINE, taluka="Bhokar")
     b = make_grievance(ROUTINE, taluka="Mukhed")

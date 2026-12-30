@@ -155,6 +155,7 @@ class Hotspots(Officer):
         lang = i18n.request_lang(request)
         now = timezone.now()
         agg: dict[str, dict] = defaultdict(lambda: {"open": 0, "urgent": 0, "overdue": 0, "heat": 0, "cats": Counter()})
+        locations = []
         for g in qs:
             a = agg[g.taluka or "Unknown"]
             a["open"] += 1
@@ -163,6 +164,24 @@ class Hotspots(Officer):
             a["heat"] += PRIORITY_WEIGHT.get(g.priority, 1)
             if g.category and not g.sensitive:
                 a["cats"][i18n.category_label(g.category, lang)] += 1
+            if (
+                not g.sensitive
+                and g.geo_lat is not None
+                and g.geo_lng is not None
+                and geo.valid_position(g.geo_lat, g.geo_lng)
+            ):
+                locations.append({
+                    "reference_no": g.reference_no,
+                    "lat": g.geo_lat,
+                    "lng": g.geo_lng,
+                    "accuracy_m": g.geo_accuracy_m,
+                    "taluka": g.taluka,
+                    "taluka_key": g.taluka,
+                    "locality": g.locality,
+                    "category": i18n.category_label(g.category, lang) if g.category else "",
+                    "status": g.status,
+                    "location_source": "device_gps",
+                })
         rows, unplaced = [], []
         for name, a in sorted(agg.items(), key=lambda kv: -kv[1]["heat"]):
             row = {"taluka": name, "taluka_label": i18n.taluka_name(name, lang), "open": a["open"], "urgent": a["urgent"], "overdue": a["overdue"], "heat": a["heat"],
@@ -174,8 +193,9 @@ class Hotspots(Officer):
             else:
                 unplaced.append(row)
         return Response({"generated_at": now.isoformat(), "centre": list(geo.CENTRE), "talukas": rows, "unplaced": unplaced,
+                         "locations": locations,
                          "not_shown_confidential": hidden,
-                         "note": "One marker per taluka headquarters. Heat adds weights for priority (low 1, medium 2, high 4, critical 8), so a few urgent cases outweigh many minor ones."})
+                         "note": "Taluka markers show aggregates. Individual markers appear only when a non-sensitive complainant shared device location. Heat adds weights for priority (low 1, medium 2, high 4, critical 8), so a few urgent cases outweigh many minor ones."})
 
 
 # --- public transparency ------------------------------------------------------------------------------
